@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"io"
 	"mime/multipart"
@@ -114,6 +115,35 @@ func TestRoomGracePeriodAndDestruction(t *testing.T) {
 	_ = dlResp.Body.Close()
 	if string(dlBytes) != "file-content-123" {
 		t.Fatalf("unexpected downloaded content: %q", string(dlBytes))
+	}
+
+	// Test batch ZIP download
+	zipResp, err := http.Get(ts.URL + "/api/room/4321/files/archive?ids=" + room.Files[0].ID)
+	if err != nil {
+		t.Fatalf("archive download: %v", err)
+	}
+	zipBytes, _ := io.ReadAll(zipResp.Body)
+	_ = zipResp.Body.Close()
+	if zipResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on archive, got %d", zipResp.StatusCode)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
+	if err != nil || len(zr.File) != 1 || zr.File[0].Name != "hello.txt" {
+		t.Fatalf("unexpected zip archive contents: err=%v files=%d", err, len(zr.File))
+	}
+
+	// Test batch delete
+	delBody := strings.NewReader(`{"ids":["` + room.Files[0].ID + `"]}`)
+	delResp, err := http.Post(ts.URL+"/api/room/4321/files/batch-delete", "application/json", delBody)
+	if err != nil {
+		t.Fatalf("batch delete: %v", err)
+	}
+	_ = delResp.Body.Close()
+	if delResp.StatusCode != http.StatusNoContent {
+		t.Fatalf("expected 204 on batch delete, got %d", delResp.StatusCode)
+	}
+	if len(rm.GetFiles(room, nil)) != 0 {
+		t.Fatalf("expected 0 files after batch delete")
 	}
 
 	// Close c2 and wait past grace period -> room and disk files must be destroyed

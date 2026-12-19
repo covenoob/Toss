@@ -356,6 +356,77 @@ func (rm *RoomManager) DeleteFile(r *Room, fileID string) bool {
 	return true
 }
 
+// DeleteFiles removes multiple files from the room in one batch and broadcasts once.
+func (rm *RoomManager) DeleteFiles(r *Room, fileIDs []string) int {
+	if len(fileIDs) == 0 {
+		return 0
+	}
+	target := make(map[string]bool, len(fileIDs))
+	for _, id := range fileIDs {
+		target[id] = true
+	}
+
+	r.mu.Lock()
+	if r.Destroyed {
+		r.mu.Unlock()
+		return 0
+	}
+	kept := make([]FileMeta, 0, len(r.Files))
+	removed := make([]string, 0)
+	for _, f := range r.Files {
+		if target[f.ID] {
+			removed = append(removed, f.ID)
+		} else {
+			kept = append(kept, f)
+		}
+	}
+	if len(removed) == 0 {
+		r.mu.Unlock()
+		return 0
+	}
+	r.Files = kept
+	r.resetIdleTimerLocked(rm.idleTTL)
+	filesCopy := make([]FileMeta, len(r.Files))
+	copy(filesCopy, r.Files)
+	clients := r.otherClientsLocked(nil)
+	r.mu.Unlock()
+
+	for _, id := range removed {
+		_ = os.Remove(filepath.Join(rm.RoomDir(r.ID), id))
+	}
+
+	payload := mustMarshal(map[string]any{
+		"type":  "files_update",
+		"files": filesCopy,
+	})
+	for _, c := range clients {
+		c.enqueue(payload)
+	}
+	return len(removed)
+}
+
+// GetFiles returns metadata for the requested file IDs (or all files if ids is empty).
+func (rm *RoomManager) GetFiles(r *Room, ids []string) []FileMeta {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(ids) == 0 {
+		out := make([]FileMeta, len(r.Files))
+		copy(out, r.Files)
+		return out
+	}
+	want := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		want[id] = true
+	}
+	out := make([]FileMeta, 0, len(ids))
+	for _, f := range r.Files {
+		if want[f.ID] {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // GetFile returns metadata for a file in the room if it exists.
 func (rm *RoomManager) GetFile(r *Room, fileID string) (FileMeta, bool) {
 	r.mu.Lock()

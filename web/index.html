@@ -381,6 +381,43 @@
       box-shadow: 0 3px 10px rgba(15, 23, 42, 0.05);
       transform: translateY(-1px);
     }
+    .file-item.selected {
+      border-color: #93c5fd;
+      background: #f8fbff;
+    }
+    .file-check {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--accent);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .batch-bar {
+      margin: 0 14px 6px;
+      padding: 7px 10px;
+      border-radius: 9px;
+      background: #f1f5f9;
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+      font-size: 12px;
+    }
+    .batch-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+    }
+    .batch-right {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
     .file-icon {
       width: 32px;
       height: 32px;
@@ -578,6 +615,16 @@
           <div class="progress-bar-bg"><div class="progress-bar-fill" id="progressFill"></div></div>
           <div class="progress-text" id="progressText">上传中 0%</div>
         </div>
+        <div class="batch-bar hidden" id="batchBar">
+          <label class="batch-left">
+            <input type="checkbox" class="file-check" id="selectAllChk" />
+            <span id="selectedLabel">全选</span>
+          </label>
+          <div class="batch-right">
+            <button class="btn btn-sm" id="batchDownloadBtn" disabled>批量下载</button>
+            <button class="btn btn-sm btn-danger" id="batchDeleteBtn" disabled>批量删除</button>
+          </div>
+        </div>
         <div class="file-list" id="fileList">
           <div class="empty-state">暂无文件</div>
         </div>
@@ -632,6 +679,11 @@
     const progressText = document.getElementById('progressText');
     const fileList = document.getElementById('fileList');
     const fileCount = document.getElementById('fileCount');
+    const batchBar = document.getElementById('batchBar');
+    const selectAllChk = document.getElementById('selectAllChk');
+    const selectedLabel = document.getElementById('selectedLabel');
+    const batchDownloadBtn = document.getElementById('batchDownloadBtn');
+    const batchDeleteBtn = document.getElementById('batchDeleteBtn');
     const charCount = document.getElementById('charCount');
     const textPad = document.getElementById('textPad');
     const copyTextBtn = document.getElementById('copyTextBtn');
@@ -649,6 +701,8 @@
     let textTimer = null;
     let serverInfo = null;
     let toastTimer = null;
+    let currentFiles = [];
+    let selectedIDs = new Set();
 
     function showToast(msg) {
       toastEl.textContent = msg;
@@ -913,16 +967,88 @@
       xhr.send(form);
     }
 
+    function updateBatchBar() {
+      if (!currentFiles.length) {
+        batchBar.classList.add('hidden');
+        return;
+      }
+      batchBar.classList.remove('hidden');
+      const count = selectedIDs.size;
+      selectAllChk.checked = count > 0 && count === currentFiles.length;
+      selectAllChk.indeterminate = count > 0 && count < currentFiles.length;
+      selectedLabel.textContent = count > 0 ? `已选 ${count} 项` : '全选';
+      batchDownloadBtn.disabled = count === 0;
+      batchDeleteBtn.disabled = count === 0;
+    }
+
+    selectAllChk.addEventListener('change', () => {
+      if (selectAllChk.checked) {
+        currentFiles.forEach(f => selectedIDs.add(f.id));
+      } else {
+        selectedIDs.clear();
+      }
+      renderFiles(currentFiles);
+    });
+
+    batchDownloadBtn.addEventListener('click', () => {
+      const ids = Array.from(selectedIDs);
+      if (!currentRoom || ids.length === 0) return;
+      if (ids.length === 1) {
+        const meta = currentFiles.find(f => f.id === ids[0]);
+        const a = document.createElement('a');
+        a.href = `/api/room/${currentRoom}/files/${ids[0]}`;
+        if (meta) a.download = meta.name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        return;
+      }
+      window.location.href = `/api/room/${currentRoom}/files/archive?ids=${encodeURIComponent(ids.join(','))}`;
+    });
+
+    batchDeleteBtn.addEventListener('click', async () => {
+      const ids = Array.from(selectedIDs);
+      if (!currentRoom || ids.length === 0) return;
+      const res = await fetch(`/api/room/${currentRoom}/files/batch-delete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids })
+      });
+      if (res.ok) {
+        selectedIDs.clear();
+        showToast(`已删除 ${ids.length} 个文件`);
+      } else {
+        showToast('批量删除失败');
+      }
+    });
+
     function renderFiles(files) {
-      fileCount.textContent = files.length;
-      if (!files.length) {
+      currentFiles = files || [];
+      const validSet = new Set(currentFiles.map(f => f.id));
+      selectedIDs = new Set(Array.from(selectedIDs).filter(id => validSet.has(id)));
+      fileCount.textContent = currentFiles.length;
+      updateBatchBar();
+
+      if (!currentFiles.length) {
         fileList.innerHTML = '<div class="empty-state">暂无文件</div>';
         return;
       }
       fileList.innerHTML = '';
-      files.forEach(f => {
+      currentFiles.forEach(f => {
         const item = document.createElement('div');
-        item.className = 'file-item';
+        const isChecked = selectedIDs.has(f.id);
+        item.className = 'file-item' + (isChecked ? ' selected' : '');
+
+        const chk = document.createElement('input');
+        chk.type = 'checkbox';
+        chk.className = 'file-check';
+        chk.checked = isChecked;
+        chk.onchange = () => {
+          if (chk.checked) selectedIDs.add(f.id);
+          else selectedIDs.delete(f.id);
+          item.classList.toggle('selected', chk.checked);
+          updateBatchBar();
+        };
 
         const icon = document.createElement('div');
         icon.className = 'file-icon';
@@ -957,6 +1083,7 @@
 
         ops.appendChild(dl);
         ops.appendChild(del);
+        item.appendChild(chk);
         item.appendChild(icon);
         item.appendChild(info);
         item.appendChild(ops);

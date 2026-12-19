@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -78,6 +79,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/qr", s.handleQR)
 	mux.HandleFunc("GET /ws/{roomID}", s.handleWS)
 	mux.HandleFunc("POST /api/room/{roomID}/files", s.handleUpload)
+	mux.HandleFunc("GET /api/room/{roomID}/files/archive", s.handleDownloadArchive)
+	mux.HandleFunc("POST /api/room/{roomID}/files/batch-delete", s.handleBatchDelete)
 	mux.HandleFunc("GET /api/room/{roomID}/files/{fileID}", s.handleDownload)
 	mux.HandleFunc("DELETE /api/room/{roomID}/files/{fileID}", s.handleDeleteFile)
 	mux.HandleFunc("POST /api/room/{roomID}/destroy", s.handleDestroyRoom)
@@ -347,6 +350,95 @@ func (s *Server) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleBatchDelete(w http.ResponseWriter, r *http.Request) {
+	roomID := r.PathValue("roomID")
+	if !IsValidRoomID(roomID) {
+		http.Error(w, "invalid room id", http.StatusBadRequest)
+		return
+	}
+	room, ok := s.rm.Get(roomID)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	var body struct {
+		IDs []string `json:"ids"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024)).Decode(&body); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	s.rm.DeleteFiles(room, body.IDs)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleDownloadArchive(w http.ResponseWriter, r *http.Request) {
+	roomID := r.PathValue("roomID")
+	if !IsValidRoomID(roomID) {
+		http.Error(w, "invalid room id", http.StatusBadRequest)
+		return
+	}
+	room, ok := s.rm.Get(roomID)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+
+	var ids []string
+	if raw := strings.TrimSpace(r.URL.Query().Get("ids")); raw != "" {
+		for _, id := range strings.Split(raw, ",") {
+			id = strings.TrimSpace(id)
+			if id != "" && !strings.ContainsAny(id, "/\\.") {
+				ids = append(ids, id)
+			}
+		}
+	}
+
+	files := s.rm.GetFiles(room, ids)
+	if len(files) == 0 {
+		http.NotFound(w, r)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="toss-%s.zip"`, roomID))
+
+	zw := zip.NewWriter(w)
+	defer func() { _ = zw.Close() }()
+
+	usedNames := make(map[string]int, len(files))
+	for _, meta := range files {
+		filePath := filepath.Join(s.rm.RoomDir(roomID), meta.ID)
+		f, err := os.Open(filePath)
+		if err != nil {
+			continue
+		}
+
+		entryName := uniqueZipName(meta.Name, usedNames)
+		hdr := &zip.FileHeader{
+			Name:     entryName,
+			Method:   zip.Store, // Zero CPU overhead for LAN speed & OpenWrt
+			Modified: time.UnixMilli(meta.CreatedAt),
+		}
+		ew, err := zw.CreateHeader(hdr)
+		if err == nil {
+			_, _ = io.Copy(ew, f)
+		}
+		_ = f.Close()
+	}
+}
+
+func uniqueZipName(name string, used map[string]int) string {
+	count := used[name]
+	used[name] = count + 1
+	if count == 0 {
+		return name
+	}
+	ext := filepath.Ext(name)
+	base := strings.TrimSuffix(name, ext)
+	return fmt.Sprintf("%s_%d%s", base, count+1, ext)
 }
 
 func (s *Server) handleDestroyRoom(w http.ResponseWriter, r *http.Request) {
