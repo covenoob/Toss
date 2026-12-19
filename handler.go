@@ -23,9 +23,35 @@ var webFS embed.FS
 var wsUpgrader = websocket.Upgrader{
 	ReadBufferSize:  4096,
 	WriteBufferSize: 4096,
-	CheckOrigin: func(r *http.Request) bool {
-		return true // Allow all LAN origins (IP, toss.local, custom router domain).
-	},
+	CheckOrigin:     isSameOrigin,
+}
+
+func isSameOrigin(r *http.Request) bool {
+	if strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "cross-site") {
+		return false
+	}
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(u.Host, r.Host)
+}
+
+func withSecurityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		if (r.Method == http.MethodPost || r.Method == http.MethodDelete) && !isSameOrigin(r) {
+			http.Error(w, "cross-origin request blocked", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 type Server struct {
@@ -56,7 +82,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("DELETE /api/room/{roomID}/files/{fileID}", s.handleDeleteFile)
 	mux.HandleFunc("POST /api/room/{roomID}/destroy", s.handleDestroyRoom)
 	mux.HandleFunc("GET /", s.handleIndex)
-	return mux
+	return withSecurityHeaders(mux)
 }
 
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
@@ -67,6 +93,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'")
 	_, _ = w.Write(s.indexBuf)
 }
 
@@ -82,7 +109,7 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleQR(w http.ResponseWriter, r *http.Request) {
 	text := r.URL.Query().Get("text")
-	if text == "" || len(text) > 512 {
+	if text == "" || len(text) > 512 || (!strings.HasPrefix(text, "http://") && !strings.HasPrefix(text, "https://")) {
 		http.Error(w, "invalid text", http.StatusBadRequest)
 		return
 	}
@@ -108,7 +135,11 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	room := s.rm.GetOrCreate(roomID)
+	room, ok := s.rm.GetOrCreate(roomID)
+	if !ok {
+		_ = conn.Close()
+		return
+	}
 	client := &Client{
 		conn: conn,
 		send: make(chan []byte, 32),
@@ -192,7 +223,8 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 
 	room, ok := s.rm.Get(roomID)
 	if !ok {
-		room = s.rm.GetOrCreate(roomID)
+		http.Error(w, "room not active", http.StatusNotFound)
+		return
 	}
 
 	if s.cfg.MaxFileBytes > 0 {
@@ -254,7 +286,10 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 			Size:      written,
 			CreatedAt: time.Now().UnixMilli(),
 		}
-		s.rm.AddFile(room, meta)
+		if !s.rm.AddFile(room, meta) {
+			http.Error(w, "room file limit reached", http.StatusTooManyRequests)
+			return
+		}
 		uploaded = append(uploaded, meta)
 	}
 
@@ -328,7 +363,7 @@ func sanitizeFilename(name string) string {
 	name = strings.ReplaceAll(name, "\\", "/")
 	name = filepath.Base(name)
 	name = strings.Map(func(r rune) rune {
-		if r < 32 || r == '"' {
+		if r < 32 || r == 127 || r == '"' || r == ';' || r == '\'' {
 			return '_'
 		}
 		return r

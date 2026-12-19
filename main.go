@@ -14,14 +14,16 @@ import (
 
 // Config holds runtime configuration loaded from environment variables.
 type Config struct {
-	Port         string
-	DataDir      string
-	GracePeriod  time.Duration
-	IdleTTL      time.Duration
-	EnableMDNS   bool
-	MDNSName     string
-	MaxTextBytes int
-	MaxFileBytes int64
+	Port            string
+	DataDir         string
+	GracePeriod     time.Duration
+	IdleTTL         time.Duration
+	EnableMDNS      bool
+	MDNSName        string
+	MaxTextBytes    int
+	MaxFileBytes    int64
+	MaxRooms        int
+	MaxFilesPerRoom int
 }
 
 func (c Config) MDNSHost() string {
@@ -37,21 +39,23 @@ func (c Config) MDNSHost() string {
 
 func loadConfig() Config {
 	return Config{
-		Port:         getEnv("PORT", "8080"),
-		DataDir:      getEnv("DATA_DIR", "/tmp/toss"),
-		GracePeriod:  time.Duration(getEnvInt("GRACE_SECONDS", 5)) * time.Second,
-		IdleTTL:      time.Duration(getEnvInt("IDLE_TTL_MINUTES", 120)) * time.Minute,
-		EnableMDNS:   getEnvBool("ENABLE_MDNS", true),
-		MDNSName:     getEnv("MDNS_NAME", "toss"),
-		MaxTextBytes: getEnvInt("MAX_TEXT_BYTES", 2*1024*1024),
-		MaxFileBytes: getEnvInt64("MAX_FILE_BYTES", 0),
+		Port:            getEnv("PORT", "8080"),
+		DataDir:         getEnv("DATA_DIR", "/tmp/toss"),
+		GracePeriod:     time.Duration(getEnvInt("GRACE_SECONDS", 5)) * time.Second,
+		IdleTTL:         time.Duration(getEnvInt("IDLE_TTL_MINUTES", 120)) * time.Minute,
+		EnableMDNS:      getEnvBool("ENABLE_MDNS", true),
+		MDNSName:        getEnv("MDNS_NAME", "toss"),
+		MaxTextBytes:    getEnvInt("MAX_TEXT_BYTES", 2*1024*1024),
+		MaxFileBytes:    getEnvInt64("MAX_FILE_BYTES", 2*1024*1024*1024),
+		MaxRooms:        getEnvInt("MAX_ROOMS", 100),
+		MaxFilesPerRoom: getEnvInt("MAX_FILES_PER_ROOM", 50),
 	}
 }
 
 func main() {
 	cfg := loadConfig()
 
-	rm := NewRoomManager(cfg.DataDir, cfg.GracePeriod, cfg.IdleTTL, cfg.MaxTextBytes)
+	rm := NewRoomManager(cfg.DataDir, cfg.GracePeriod, cfg.IdleTTL, cfg.MaxTextBytes, cfg.MaxRooms, cfg.MaxFilesPerRoom)
 	srv, err := NewServer(rm, cfg)
 	if err != nil {
 		log.Fatalf("init server: %v", err)
@@ -68,6 +72,7 @@ func main() {
 		Addr:              ":" + cfg.Port,
 		Handler:           srv.Routes(),
 		ReadHeaderTimeout: 15 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
 	go func() {

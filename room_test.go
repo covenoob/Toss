@@ -32,13 +32,15 @@ func TestIsValidRoomID(t *testing.T) {
 
 func TestRoomGracePeriodAndDestruction(t *testing.T) {
 	tmpDir := t.TempDir()
-	rm := NewRoomManager(tmpDir, 150*time.Millisecond, time.Minute, 1024*1024)
+	rm := NewRoomManager(tmpDir, 150*time.Millisecond, time.Minute, 1024*1024, 100, 50)
 	cfg := Config{
-		Port:         "0",
-		DataDir:      tmpDir,
-		GracePeriod:  150 * time.Millisecond,
-		IdleTTL:      time.Minute,
-		MaxTextBytes: 1024 * 1024,
+		Port:            "0",
+		DataDir:         tmpDir,
+		GracePeriod:     150 * time.Millisecond,
+		IdleTTL:         time.Minute,
+		MaxTextBytes:    1024 * 1024,
+		MaxRooms:        100,
+		MaxFilesPerRoom: 50,
 	}
 	srv, err := NewServer(rm, cfg)
 	if err != nil {

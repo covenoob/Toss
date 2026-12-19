@@ -45,16 +45,18 @@ type Room struct {
 
 // RoomManager manages all active 4-digit rooms.
 type RoomManager struct {
-	rooms        map[string]*Room
-	mu           sync.RWMutex
-	dataDir      string
-	gracePeriod  time.Duration
-	idleTTL      time.Duration
-	maxTextBytes int
+	rooms           map[string]*Room
+	mu              sync.RWMutex
+	dataDir         string
+	gracePeriod     time.Duration
+	idleTTL         time.Duration
+	maxTextBytes    int
+	maxRooms        int
+	maxFilesPerRoom int
 }
 
 // NewRoomManager creates a RoomManager and cleans any stale temporary files from previous runs.
-func NewRoomManager(dataDir string, gracePeriod, idleTTL time.Duration, maxTextBytes int) *RoomManager {
+func NewRoomManager(dataDir string, gracePeriod, idleTTL time.Duration, maxTextBytes, maxRooms, maxFilesPerRoom int) *RoomManager {
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		log.Fatalf("failed to create data dir %s: %v", dataDir, err)
 	}
@@ -69,11 +71,13 @@ func NewRoomManager(dataDir string, gracePeriod, idleTTL time.Duration, maxTextB
 	}
 
 	return &RoomManager{
-		rooms:        make(map[string]*Room),
-		dataDir:      dataDir,
-		gracePeriod:  gracePeriod,
-		idleTTL:      idleTTL,
-		maxTextBytes: maxTextBytes,
+		rooms:           make(map[string]*Room),
+		dataDir:         dataDir,
+		gracePeriod:     gracePeriod,
+		idleTTL:         idleTTL,
+		maxTextBytes:    maxTextBytes,
+		maxRooms:        maxRooms,
+		maxFilesPerRoom: maxFilesPerRoom,
 	}
 }
 
@@ -82,13 +86,16 @@ func IsValidRoomID(id string) bool {
 	return roomIDPattern.MatchString(id)
 }
 
-// GetOrCreate returns an existing room or creates a new one.
-func (rm *RoomManager) GetOrCreate(id string) *Room {
+// GetOrCreate returns an existing room or creates a new one if under maxRooms limit.
+func (rm *RoomManager) GetOrCreate(id string) (*Room, bool) {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
 
 	if r, ok := rm.rooms[id]; ok {
-		return r
+		return r, true
+	}
+	if rm.maxRooms > 0 && len(rm.rooms) >= rm.maxRooms {
+		return nil, false
 	}
 
 	r := &Room{
@@ -101,7 +108,7 @@ func (rm *RoomManager) GetOrCreate(id string) *Room {
 		rm.DestroyRoom(id)
 	})
 	rm.rooms[id] = r
-	return r
+	return r, true
 }
 
 // Get returns an existing room if present.
@@ -288,12 +295,12 @@ func (rm *RoomManager) UpdateText(r *Room, sender *Client, text string) {
 }
 
 // AddFile appends a file to the room and broadcasts the updated file list.
-func (rm *RoomManager) AddFile(r *Room, meta FileMeta) {
+func (rm *RoomManager) AddFile(r *Room, meta FileMeta) bool {
 	r.mu.Lock()
-	if r.Destroyed {
+	if r.Destroyed || (rm.maxFilesPerRoom > 0 && len(r.Files) >= rm.maxFilesPerRoom) {
 		r.mu.Unlock()
 		_ = os.Remove(filepath.Join(rm.RoomDir(r.ID), meta.ID))
-		return
+		return false
 	}
 	r.Files = append(r.Files, meta)
 	r.resetIdleTimerLocked(rm.idleTTL)
@@ -309,6 +316,7 @@ func (rm *RoomManager) AddFile(r *Room, meta FileMeta) {
 	for _, c := range clients {
 		c.enqueue(payload)
 	}
+	return true
 }
 
 // DeleteFile removes a single file from the room and broadcasts the updated list.
