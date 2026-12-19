@@ -212,6 +212,8 @@
       padding: 4px 10px;
       border-radius: 999px;
       border: 1px solid #bae6fd;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     .online-badge {
       font-size: 12px;
@@ -223,7 +225,10 @@
       border-radius: 999px;
       background: #f1f5f9;
       border: 1px solid var(--border);
+      white-space: nowrap;
+      flex-shrink: 0;
     }
+    .label-mobile { display: none; }
     .dot {
       width: 7px;
       height: 7px;
@@ -236,14 +241,52 @@
       box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.18);
     }
 
-    /* 50/50 Split */
+    /* Resizable Split */
     .split {
       flex: 1;
       min-height: 0;
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 14px;
+      display: flex;
+      flex-direction: row;
       padding: 14px;
+      gap: 0;
+    }
+    #filesPane {
+      flex: 0 0 calc(var(--split-ratio, 50%) - 7px);
+      min-width: 240px;
+      min-height: 0;
+    }
+    #textPane {
+      flex: 1 1 0%;
+      min-width: 240px;
+      min-height: 0;
+    }
+    .splitter {
+      width: 14px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: col-resize;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+      position: relative;
+    }
+    .splitter-handle {
+      width: 4px;
+      height: 36px;
+      border-radius: 999px;
+      background: var(--border-strong);
+      transition: background 0.15s, transform 0.15s;
+    }
+    .splitter:hover .splitter-handle,
+    .splitter.dragging .splitter-handle {
+      background: var(--accent);
+      transform: scaleY(1.18);
+    }
+    body.is-resizing {
+      user-select: none;
+      -webkit-user-select: none;
     }
     .pane {
       background: var(--card);
@@ -571,14 +614,78 @@
 
     @media (max-width: 768px) {
       .split {
-        grid-template-columns: 1fr;
-        grid-template-rows: 1fr 1fr;
-        gap: 10px;
+        flex-direction: column;
         padding: 10px;
+        gap: 0;
+      }
+      #filesPane {
+        flex: 0 0 calc(var(--split-ratio, 50%) - 7px);
+        min-width: 0;
+        min-height: 120px;
+      }
+      #textPane {
+        flex: 1 1 0%;
+        min-width: 0;
+        min-height: 120px;
+      }
+      .splitter {
+        width: 100%;
+        height: 14px;
+        cursor: row-resize;
+      }
+      .splitter-handle {
+        width: 40px;
+        height: 4px;
+      }
+      .splitter:hover .splitter-handle,
+      .splitter.dragging .splitter-handle {
+        transform: scaleX(1.18);
       }
       .logo-wrap { display: none; }
-      header { padding: 0 12px; }
+      header {
+        height: 50px;
+        padding: 0 10px;
+        gap: 6px;
+      }
+      .header-left, .header-right {
+        gap: 6px;
+        min-width: 0;
+      }
+      .room-badge {
+        font-size: 12.5px;
+        padding: 4px 8px;
+      }
+      .online-badge {
+        font-size: 11.5px;
+        padding: 4px 8px;
+        gap: 5px;
+      }
+      .header-right .btn {
+        height: 32px;
+        padding: 0 9px;
+        font-size: 12px;
+        border-radius: 8px;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+      #qrBtn {
+        width: 32px;
+        padding: 0;
+      }
+      #qrBtn span { display: none; }
+      .label-desktop { display: none; }
+      .label-mobile { display: inline; }
       .btn { padding: 6px 10px; font-size: 12px; }
+      .dropzone {
+        margin: 10px 10px 4px;
+        padding: 14px 12px;
+      }
+      #filesPane.has-files .dropzone {
+        display: none;
+      }
+      .empty-state {
+        min-height: 64px;
+      }
     }
   </style>
 </head>
@@ -623,21 +730,22 @@
         <span class="online-badge"><span class="dot" id="connDot"></span><span id="onlineText">1 台在线</span></span>
       </div>
       <div class="header-right">
-        <button class="btn" id="qrBtn">
+        <button class="btn" id="qrBtn" title="二维码" aria-label="二维码">
           <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3h-3M14 20h7"/></svg>
           <span>二维码</span>
         </button>
-        <button class="btn btn-danger" id="destroyBtn">
+        <button class="btn btn-danger" id="destroyBtn" title="立即销毁">
           <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
-          <span>立即销毁</span>
+          <span class="label-desktop">立即销毁</span>
+          <span class="label-mobile">销毁</span>
         </button>
         <button class="btn" id="leaveBtn">退出</button>
       </div>
     </header>
 
-    <main class="split">
+    <main class="split" id="splitContainer">
       <!-- Left: Files -->
-      <section class="pane">
+      <section class="pane" id="filesPane">
         <div class="pane-head">
           <div class="pane-title">
             <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
@@ -673,8 +781,12 @@
         </div>
       </section>
 
+      <div class="splitter" id="splitter" role="separator" aria-label="调整区域大小" tabindex="0">
+        <div class="splitter-handle"></div>
+      </div>
+
       <!-- Right: Plain Text -->
-      <section class="pane">
+      <section class="pane" id="textPane">
         <div class="pane-head">
           <div class="pane-title">
             <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
@@ -745,6 +857,9 @@
     const closeQrBtn = document.getElementById('closeQrBtn');
     const globalDropOverlay = document.getElementById('globalDropOverlay');
     const toastEl = document.getElementById('toast');
+    const splitContainer = document.getElementById('splitContainer');
+    const filesPane = document.getElementById('filesPane');
+    const splitter = document.getElementById('splitter');
 
     let currentRoom = '';
     let ws = null;
@@ -1137,6 +1252,7 @@
 
     function renderFiles(files) {
       currentFiles = files || [];
+      filesPane.classList.toggle('has-files', currentFiles.length > 0);
       const validSet = new Set(currentFiles.map(f => f.id));
       selectedIDs = new Set(Array.from(selectedIDs).filter(id => validSet.has(id)));
       fileCount.textContent = currentFiles.length;
@@ -1249,6 +1365,57 @@
       const m = location.pathname.match(/^\/(\d{4})$/);
       if (m) enterRoom(m[1]);
       else if (currentRoom) exitToLobby();
+    });
+
+    // Resizable split panes (desktop horizontal, mobile vertical)
+    const mobileMQ = window.matchMedia('(max-width: 768px)');
+    function getSplitStorageKey() {
+      return mobileMQ.matches ? 'toss_split_mobile' : 'toss_split_desktop';
+    }
+    function applySplitRatio(pct) {
+      const clamped = Math.min(80, Math.max(20, pct));
+      splitContainer.style.setProperty('--split-ratio', clamped.toFixed(2) + '%');
+      return clamped;
+    }
+    function loadSplitRatio() {
+      const saved = parseFloat(localStorage.getItem(getSplitStorageKey()));
+      applySplitRatio(Number.isFinite(saved) ? saved : 50);
+    }
+    loadSplitRatio();
+    window.addEventListener('resize', loadSplitRatio);
+
+    let isResizing = false;
+    splitter.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      isResizing = true;
+      splitter.setPointerCapture(e.pointerId);
+      splitter.classList.add('dragging');
+      document.body.classList.add('is-resizing');
+    });
+    splitter.addEventListener('pointermove', (e) => {
+      if (!isResizing) return;
+      const rect = splitContainer.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const pct = mobileMQ.matches
+        ? ((e.clientY - rect.top) / rect.height) * 100
+        : ((e.clientX - rect.left) / rect.width) * 100;
+      applySplitRatio(pct);
+    });
+    function stopResizing() {
+      if (!isResizing) return;
+      isResizing = false;
+      splitter.classList.remove('dragging');
+      document.body.classList.remove('is-resizing');
+      const current = parseFloat(splitContainer.style.getPropertyValue('--split-ratio'));
+      if (Number.isFinite(current)) {
+        localStorage.setItem(getSplitStorageKey(), current.toFixed(2));
+      }
+    }
+    splitter.addEventListener('pointerup', stopResizing);
+    splitter.addEventListener('pointercancel', stopResizing);
+    splitter.addEventListener('dblclick', () => {
+      applySplitRatio(50);
+      localStorage.setItem(getSplitStorageKey(), '50');
     });
 
     bootFromURL();
