@@ -527,6 +527,34 @@
       z-index: 100;
     }
     #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .global-drop-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(37, 99, 235, 0.12);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      border: 3px dashed var(--accent);
+      z-index: 90;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+    .global-drop-card {
+      background: var(--card-solid);
+      border: 1px solid #bfdbfe;
+      border-radius: 16px;
+      padding: 20px 32px;
+      text-align: center;
+      box-shadow: var(--shadow-lg);
+      color: var(--accent);
+      font-weight: 600;
+      font-size: 15px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
 
     @media (max-width: 768px) {
       .split {
@@ -658,6 +686,13 @@
     </div>
   </div>
 
+  <div id="globalDropOverlay" class="global-drop-overlay hidden">
+    <div class="global-drop-card">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+      <span>松开鼠标即可上传文件</span>
+    </div>
+  </div>
+
   <div id="toast"></div>
 
   <script>
@@ -693,6 +728,7 @@
     const qrUrlText = document.getElementById('qrUrlText');
     const qrRoomLabel = document.getElementById('qrRoomLabel');
     const closeQrBtn = document.getElementById('closeQrBtn');
+    const globalDropOverlay = document.getElementById('globalDropOverlay');
     const toastEl = document.getElementById('toast');
 
     let currentRoom = '';
@@ -924,8 +960,36 @@
         dropzone.classList.remove('dragover');
       });
     });
-    dropzone.addEventListener('drop', (e) => {
-      if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+
+    // Global drag-and-drop upload anywhere on the page
+    let globalDragDepth = 0;
+    function hasDraggedFiles(e) {
+      return e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+    }
+    window.addEventListener('dragenter', (e) => {
+      if (!currentRoom || !hasDraggedFiles(e)) return;
+      e.preventDefault();
+      globalDragDepth++;
+      globalDropOverlay.classList.remove('hidden');
+    });
+    window.addEventListener('dragover', (e) => {
+      if (!currentRoom || !hasDraggedFiles(e)) return;
+      e.preventDefault();
+    });
+    window.addEventListener('dragleave', (e) => {
+      if (!currentRoom) return;
+      globalDragDepth = Math.max(0, globalDragDepth - 1);
+      if (globalDragDepth === 0) {
+        globalDropOverlay.classList.add('hidden');
+      }
+    });
+    window.addEventListener('drop', (e) => {
+      if (!currentRoom) return;
+      e.preventDefault();
+      globalDragDepth = 0;
+      globalDropOverlay.classList.add('hidden');
+      dropzone.classList.remove('dragover');
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
         uploadFiles(Array.from(e.dataTransfer.files));
       }
     });
