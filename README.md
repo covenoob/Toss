@@ -46,4 +46,6 @@ docker compose up -d
 | `ENABLE_MDNS` | `true` | 是否开启内置 mDNS 广播 |
 | `MDNS_NAME` | `toss` | mDNS 广播域名（对应 `http://toss.local:<PORT>`） |
 | `MAX_TEXT_BYTES` | `2097152` | 单房间最大纯文本字节数（默认 2MB） |
-| `MAX_FILE_BYTES` | `0` | 单次上传大小限制（字节，`0` 表示不限制） |
+| `MAX_FILE_BYTES` | `524288000` | 单次上传大小限制（字节，默认 500MB，`0` 表示不限制） |
+| `MAX_FILES_PER_ROOM` | `50` | 单房间最多同时保存的文件数量 |
+| `MAX_ROOMS` | `100` | 服务端最大同时活跃房间数 |

@@ -46,7 +46,7 @@ func loadConfig() Config {
 		EnableMDNS:      getEnvBool("ENABLE_MDNS", true),
 		MDNSName:        getEnv("MDNS_NAME", "toss"),
 		MaxTextBytes:    getEnvInt("MAX_TEXT_BYTES", 2*1024*1024),
-		MaxFileBytes:    getEnvInt64("MAX_FILE_BYTES", 2*1024*1024*1024),
+		MaxFileBytes:    getEnvInt64("MAX_FILE_BYTES", 500*1024*1024),
 		MaxRooms:        getEnvInt("MAX_ROOMS", 100),
 		MaxFilesPerRoom: getEnvInt("MAX_FILES_PER_ROOM", 50),
 	}

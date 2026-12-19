@@ -954,6 +954,10 @@
         uploadProgress.classList.remove('active');
         if (xhr.status >= 200 && xhr.status < 300) {
           showToast(`已上传 ${files.length} 个文件`);
+        } else if (xhr.status === 413) {
+          showToast('单次上传超过 500MB 限制');
+        } else if (xhr.status === 429) {
+          showToast('已达到单房间 50 个文件上限');
         } else {
           showToast('上传失败');
         }
