@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -254,6 +255,11 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		if err != nil {
+			var maxErr *http.MaxBytesError
+			if errors.As(err, &maxErr) {
+				http.Error(w, "file too large", http.StatusRequestEntityTooLarge)
+				return
+			}
 			http.Error(w, "upload interrupted", http.StatusBadRequest)
 			return
 		}
@@ -279,6 +285,11 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 
 		if copyErr != nil || closeErr != nil {
 			_ = os.Remove(dstPath)
+			var maxErr *http.MaxBytesError
+			if errors.As(copyErr, &maxErr) {
+				http.Error(w, "file too large", http.StatusRequestEntityTooLarge)
+				return
+			}
 			http.Error(w, "failed to save file", http.StatusInternalServerError)
 			return
 		}

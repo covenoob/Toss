@@ -149,13 +149,11 @@ func (rm *RoomManager) AddClient(r *Room, c *Client) {
 		"type":   "online",
 		"online": len(r.Clients),
 	})
-	otherClients := r.otherClientsLocked(c)
-	r.mu.Unlock()
-
 	c.enqueue(initPayload)
-	for _, oc := range otherClients {
+	for _, oc := range r.otherClientsLocked(c) {
 		oc.enqueue(onlinePayload)
 	}
+	r.mu.Unlock()
 }
 
 // RemoveClient unregisters a client and schedules room destruction if no clients remain.
@@ -170,13 +168,14 @@ func (rm *RoomManager) RemoveClient(r *Room, c *Client) {
 	remaining := len(r.Clients)
 
 	var onlinePayload []byte
-	var otherClients []*Client
 	if remaining > 0 {
 		onlinePayload = mustMarshal(map[string]any{
 			"type":   "online",
 			"online": remaining,
 		})
-		otherClients = r.otherClientsLocked(nil)
+		for _, oc := range r.otherClientsLocked(nil) {
+			oc.enqueue(onlinePayload)
+		}
 	} else if !r.Destroyed {
 		if r.DestroyTimer != nil {
 			r.DestroyTimer.Stop()
@@ -187,10 +186,6 @@ func (rm *RoomManager) RemoveClient(r *Room, c *Client) {
 		})
 	}
 	r.mu.Unlock()
-
-	for _, oc := range otherClients {
-		oc.enqueue(onlinePayload)
-	}
 }
 
 // DestroyRoomIfEmpty destroys the room only if it still has zero connected clients.
@@ -282,16 +277,14 @@ func (rm *RoomManager) UpdateText(r *Room, sender *Client, text string) {
 	}
 	r.Text = text
 	r.resetIdleTimerLocked(rm.idleTTL)
-	otherClients := r.otherClientsLocked(sender)
-	r.mu.Unlock()
-
 	payload := mustMarshal(map[string]any{
 		"type": "text_update",
 		"text": text,
 	})
-	for _, oc := range otherClients {
+	for _, oc := range r.otherClientsLocked(sender) {
 		oc.enqueue(payload)
 	}
+	r.mu.Unlock()
 }
 
 // AddFile appends a file to the room and broadcasts the updated file list.
@@ -306,16 +299,14 @@ func (rm *RoomManager) AddFile(r *Room, meta FileMeta) bool {
 	r.resetIdleTimerLocked(rm.idleTTL)
 	filesCopy := make([]FileMeta, len(r.Files))
 	copy(filesCopy, r.Files)
-	clients := r.otherClientsLocked(nil)
-	r.mu.Unlock()
-
 	payload := mustMarshal(map[string]any{
 		"type":  "files_update",
 		"files": filesCopy,
 	})
-	for _, c := range clients {
+	for _, c := range r.otherClientsLocked(nil) {
 		c.enqueue(payload)
 	}
+	r.mu.Unlock()
 	return true
 }
 
@@ -341,18 +332,16 @@ func (rm *RoomManager) DeleteFile(r *Room, fileID string) bool {
 	r.resetIdleTimerLocked(rm.idleTTL)
 	filesCopy := make([]FileMeta, len(r.Files))
 	copy(filesCopy, r.Files)
-	clients := r.otherClientsLocked(nil)
-	r.mu.Unlock()
-
-	_ = os.Remove(filepath.Join(rm.RoomDir(r.ID), fileID))
-
 	payload := mustMarshal(map[string]any{
 		"type":  "files_update",
 		"files": filesCopy,
 	})
-	for _, c := range clients {
+	for _, c := range r.otherClientsLocked(nil) {
 		c.enqueue(payload)
 	}
+	r.mu.Unlock()
+
+	_ = os.Remove(filepath.Join(rm.RoomDir(r.ID), fileID))
 	return true
 }
 
@@ -388,19 +377,17 @@ func (rm *RoomManager) DeleteFiles(r *Room, fileIDs []string) int {
 	r.resetIdleTimerLocked(rm.idleTTL)
 	filesCopy := make([]FileMeta, len(r.Files))
 	copy(filesCopy, r.Files)
-	clients := r.otherClientsLocked(nil)
-	r.mu.Unlock()
-
-	for _, id := range removed {
-		_ = os.Remove(filepath.Join(rm.RoomDir(r.ID), id))
-	}
-
 	payload := mustMarshal(map[string]any{
 		"type":  "files_update",
 		"files": filesCopy,
 	})
-	for _, c := range clients {
+	for _, c := range r.otherClientsLocked(nil) {
 		c.enqueue(payload)
+	}
+	r.mu.Unlock()
+
+	for _, id := range removed {
+		_ = os.Remove(filepath.Join(rm.RoomDir(r.ID), id))
 	}
 	return len(removed)
 }
