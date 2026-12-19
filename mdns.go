@@ -127,9 +127,10 @@ func getLocalIPv4s() []string {
 		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
 			continue
 		}
-		// Skip common virtual/docker bridge interfaces when possible.
+		// Skip common virtual/docker bridge interfaces (e.g. docker0, veth*, br-<12-hex>),
+		// while preserving OpenWrt's br-lan.
 		lower := strings.ToLower(iface.Name)
-		if strings.HasPrefix(lower, "docker") || strings.HasPrefix(lower, "veth") || strings.HasPrefix(lower, "br-") {
+		if strings.HasPrefix(lower, "docker") || strings.HasPrefix(lower, "veth") || (strings.HasPrefix(lower, "br-") && len(lower) == 15) {
 			continue
 		}
 		addrs, err := iface.Addrs()
