@@ -1,0 +1,17 @@
+services:
+  toss:
+    image: ghcr.io/covenoob/toss:latest
+    build: .
+    container_name: toss
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      - PORT=8090
+      - ENABLE_MDNS=true
+      - MDNS_NAME=toss
+      - GRACE_SECONDS=5
+      - IDLE_TTL_MINUTES=120
+      - DATA_DIR=/data
+    volumes:
+      # OpenWrt 建议挂载到外接 U 盘/硬盘（如 /mnt/sda1/toss）或内存盘（/tmp/toss），避免写入路由器 Flash
+      - /tmp/toss:/data
